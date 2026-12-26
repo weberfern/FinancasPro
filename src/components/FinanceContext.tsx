@@ -84,6 +84,7 @@ export function FinanceProvider({
         accounts={workspace.accounts}
         categories={workspace.categories}
         creditCards={workspace.creditCards}
+        transactions={workspace.transactions}
         defaultType={quickType}
       />
     </FinanceContext.Provider>

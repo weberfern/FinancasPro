@@ -438,6 +438,7 @@ export function TransactionsView({
         accounts={accounts}
         categories={categories}
         creditCards={creditCards}
+        transactions={transactions}
         defaultType={
           tab === "incomes"
             ? "income"

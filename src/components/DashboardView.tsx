@@ -24,6 +24,7 @@ import {
 } from "recharts";
 import { AppShell } from "@/components/AppShell";
 import { TransactionModal } from "@/components/TransactionModal";
+import { useFinance } from "@/components/FinanceContext";
 import { toggleTransactionPaidAction } from "@/lib/actions";
 import { formatCurrency, formatDateBR } from "@/lib/format";
 import type {
@@ -59,6 +60,7 @@ export function DashboardView({
   categories,
   creditCards,
 }: DashboardViewProps) {
+  const { workspace } = useFinance();
   const [modalOpen, setModalOpen] = useState(false);
   const [isPending, startTransition] = useTransition();
 
@@ -404,6 +406,7 @@ export function DashboardView({
         accounts={accounts}
         categories={categories}
         creditCards={creditCards}
+        transactions={workspace.transactions}
       />
     </AppShell>
   );

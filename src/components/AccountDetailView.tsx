@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { TransactionModal } from "@/components/TransactionModal";
+import { useFinance } from "@/components/FinanceContext";
 import { TransactionDetailModal } from "@/components/TransactionDetailModal";
 import { Pagination } from "@/components/Pagination";
 import { toggleTransactionPaidAction } from "@/lib/actions";
@@ -64,6 +65,7 @@ export function AccountDetailView({
   const queryStr = searchParams.toString();
   const suffix = queryStr ? `?${queryStr}` : "";
 
+  const { workspace } = useFinance();
   const [movOpen, setMovOpen] = useState(true);
   const [searchOpen, setSearchOpen] = useState(false);
   const [search, setSearch] = useState("");
@@ -530,6 +532,7 @@ export function AccountDetailView({
         accounts={accounts}
         categories={categories}
         creditCards={creditCards}
+        transactions={workspace.transactions}
         defaultAccountId={detail.account.id}
       />
 

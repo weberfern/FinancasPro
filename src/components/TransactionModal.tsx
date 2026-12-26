@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
-import { X, Loader2 } from "lucide-react";
+import { useEffect, useMemo, useState, useTransition } from "react";
+import { X, Loader2, Sparkles } from "lucide-react";
 import { createTransactionAction } from "@/lib/actions";
 import { formatCurrency, toISODate } from "@/lib/format";
 import type {
@@ -9,6 +9,7 @@ import type {
   Category,
   CreditCard,
   RecurrenceType,
+  Transaction,
   TransactionType,
 } from "@/types/finance";
 
@@ -18,6 +19,7 @@ interface TransactionModalProps {
   accounts: Account[];
   categories: Category[];
   creditCards: CreditCard[];
+  transactions?: Transaction[];
   defaultType?: TransactionType;
   defaultAccountId?: string;
   defaultCardId?: string;
@@ -29,6 +31,7 @@ export function TransactionModal({
   accounts,
   categories,
   creditCards,
+  transactions = [],
   defaultType = "expense",
   defaultAccountId,
   defaultCardId,
@@ -58,6 +61,7 @@ export function TransactionModal({
     defaultCardId ?? creditCards[0]?.id ?? ""
   );
   const [notes, setNotes] = useState("");
+  const [showSuggestions, setShowSuggestions] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
 
@@ -70,8 +74,71 @@ export function TransactionModal({
     const secondAcc = accounts.find((a) => a.id !== firstAcc)?.id ?? "";
     setDestinationAccountId(secondAcc);
     setCreditCardId(defaultCardId ?? creditCards[0]?.id ?? "");
+    setShowSuggestions(false);
     setError(null);
   }, [open, defaultType, defaultAccountId, defaultCardId, accounts, creditCards]);
+
+  // Sugestões inteligentes baseadas nas últimas transações cadastradas com o mesmo nome
+  const suggestions = useMemo(() => {
+    const q = description
+      .trim()
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "");
+    if (q.length < 2 || !transactions.length) return [];
+
+    const seen = new Set<string>();
+    const matches: Transaction[] = [];
+
+    // Prioriza transações do mesmo tipo (ex.: Despesa → Despesa) e mais recentes primeiro
+    const sorted = [...transactions]
+      .filter((t) => !t.is_invoice_payment)
+      .sort((a, b) => {
+        const typeScoreA = a.type === type ? 0 : 1;
+        const typeScoreB = b.type === type ? 0 : 1;
+        if (typeScoreA !== typeScoreB) return typeScoreA - typeScoreB;
+        return b.date.localeCompare(a.date);
+      });
+
+    for (const tx of sorted) {
+      const normDesc = tx.description
+        .toLowerCase()
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .trim();
+      if (!normDesc.includes(q)) continue;
+      if (seen.has(normDesc)) continue;
+      seen.add(normDesc);
+      matches.push(tx);
+      if (matches.length >= 5) break;
+    }
+
+    return matches;
+  }, [description, transactions, type]);
+
+  function applySuggestion(tx: Transaction) {
+    setDescription(tx.description);
+    setAmount(String(tx.amount));
+    if (tx.type === "income" || tx.type === "expense" || tx.type === "transfer") {
+      setType(tx.type);
+    }
+    if (tx.invoice_id) {
+      setPaymentSource("card");
+      if (creditCards[0]?.id) setCreditCardId(creditCards[0].id);
+    } else if (tx.account_id) {
+      setPaymentSource("account");
+      setAccountId(tx.account_id);
+      if (tx.type === "transfer" && tx.destination_account_id) {
+        setDestinationAccountId(tx.destination_account_id);
+      }
+    }
+    setCategoryId(tx.category_id ?? "");
+    if (tx.recurrence_type === "fixed" || tx.recurrence_type === "variable") {
+      setRecurrenceType(tx.recurrence_type);
+    }
+    if (tx.notes) setNotes(tx.notes);
+    setShowSuggestions(false);
+  }
 
   if (!open) return null;
 
@@ -203,7 +270,7 @@ export function TransactionModal({
           )}
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div className="sm:col-span-2">
+            <div className="relative sm:col-span-2">
               <label className="mb-1 block text-xs font-medium text-slate-700">
                 Descrição
               </label>
@@ -211,10 +278,70 @@ export function TransactionModal({
                 type="text"
                 required
                 value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                placeholder="Ex.: Supermercado, Salário, Aluguel..."
+                onFocus={() => setShowSuggestions(true)}
+                onBlur={() => {
+                  // Delay curto para permitir clique na sugestão antes de fechar
+                  setTimeout(() => setShowSuggestions(false), 160);
+                }}
+                onChange={(e) => {
+                  setDescription(e.target.value);
+                  setShowSuggestions(true);
+                }}
+                placeholder="Ex.: Praia, Supermercado, Salário..."
                 className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
               />
+
+              {showSuggestions && suggestions.length > 0 && (
+                <div className="absolute left-0 right-0 top-full z-30 mt-1 overflow-hidden rounded-xl border border-emerald-200 bg-white shadow-xl">
+                  <div className="flex items-center gap-1.5 border-b border-slate-100 bg-emerald-50/70 px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wide text-emerald-700">
+                    <Sparkles className="h-3 w-3" />
+                    Sugestões do seu histórico (preenche tudo)
+                  </div>
+                  <ul className="divide-y divide-slate-100">
+                    {suggestions.map((tx) => {
+                      const accName = tx.account_id
+                        ? accounts.find((a) => a.id === tx.account_id)?.name
+                        : "Cartão";
+                      const catName = tx.category_id
+                        ? categories.find((c) => c.id === tx.category_id)?.name
+                        : null;
+                      return (
+                        <li key={tx.id}>
+                          <button
+                            type="button"
+                            onMouseDown={(e) => {
+                              e.preventDefault();
+                              applySuggestion(tx);
+                            }}
+                            className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs transition hover:bg-emerald-50"
+                          >
+                            <div className="min-w-0">
+                              <p className="truncate font-semibold text-slate-900">
+                                {tx.description}
+                              </p>
+                              <p className="truncate text-[11px] text-slate-500">
+                                {accName ?? "Conta"}
+                                {catName ? ` · ${catName}` : ""}
+                              </p>
+                            </div>
+                            <span
+                              className={`shrink-0 font-bold ${
+                                tx.type === "income"
+                                  ? "text-emerald-600"
+                                  : tx.type === "transfer"
+                                    ? "text-sky-600"
+                                    : "text-rose-600"
+                              }`}
+                            >
+                              {formatCurrency(tx.amount)}
+                            </span>
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              )}
             </div>
 
             <div>

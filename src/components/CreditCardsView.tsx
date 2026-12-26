@@ -988,6 +988,7 @@ export function CreditCardsView({
         accounts={accounts}
         categories={categories}
         creditCards={cards}
+        transactions={transactions}
         defaultType="expense"
         defaultCardId={selectedCard?.id}
       />

@@ -128,9 +128,9 @@ export function AppShell({
       </aside>
 
       {/* Main Content */}
-      <div className="flex flex-1 flex-col">
+      <div className="flex min-w-0 flex-1 flex-col overflow-x-hidden">
         {/* Topbar */}
-        <header className="sticky top-0 z-20 border-b border-slate-200 bg-white/90 px-4 py-3.5 backdrop-blur sm:px-6 lg:px-8">
+        <header className="sticky top-0 z-20 w-full border-b border-slate-200 bg-white/90 px-3 py-3 backdrop-blur sm:px-6 sm:py-3.5 lg:px-8">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h1 className="text-lg font-bold text-slate-900 sm:text-xl">
@@ -189,7 +189,7 @@ export function AppShell({
           </nav>
         </header>
 
-        <main className="mx-auto w-full max-w-7xl flex-1 p-4 sm:p-6 lg:p-8">
+        <main className="mx-auto w-full min-w-0 max-w-7xl flex-1 p-3 sm:p-6 lg:p-8">
           {children}
         </main>
       </div>
