@@ -1,0 +1,11 @@
+# Economia de tokens — ignorar pastas ruidosas, artefatos e templates
+.obsidian/
+docs/.obsidian/
+docs/09 - Templates/
+node_modules/
+venv/
+.venv/
+dist/
+build/
+.git/
+docs/.git/
