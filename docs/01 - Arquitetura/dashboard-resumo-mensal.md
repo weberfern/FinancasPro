@@ -22,7 +22,7 @@ tags: [dashboard, resumo-mensal, graficos]
 - **Não faz:** Alterar regras de cálculo de fatura ou editar estrutura de contas (delega ações rápidas de efetivação para [[gestao-transacoes]]).
 
 ## Como funciona (essencial)
-1. O usuário seleciona o período (mês/ano; default: mês corrente).
+1. O usuário seleciona o período (mês/ano; default: mês corrente) ou usa a **busca global** no topo (procura em todo o histórico de contas e cartões e abre `TransactionDetailModal` ao clicar).
 2. A camada de consulta agrega dados de [[accounts]], [[transactions]] e [[invoices]]:
    - **Cards principais:**
      - **Entradas:** soma de receitas (`type = 'income'`) no mês.

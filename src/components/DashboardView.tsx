@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useMemo, useState, useTransition } from "react";
 import {
   TrendingUp,
   TrendingDown,
@@ -9,6 +9,8 @@ import {
   CheckCircle2,
   Clock,
   Receipt,
+  Search,
+  X,
 } from "lucide-react";
 import {
   ResponsiveContainer,
@@ -24,6 +26,7 @@ import {
 } from "recharts";
 import { AppShell } from "@/components/AppShell";
 import { TransactionModal } from "@/components/TransactionModal";
+import { TransactionDetailModal } from "@/components/TransactionDetailModal";
 import { useFinance } from "@/components/FinanceContext";
 import { toggleTransactionPaidAction } from "@/lib/actions";
 import { formatCurrency, formatDateBR } from "@/lib/format";
@@ -62,9 +65,57 @@ export function DashboardView({
 }: DashboardViewProps) {
   const { workspace } = useFinance();
   const [modalOpen, setModalOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [selectedTxId, setSelectedTxId] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
 
-  const categoryMap = new Map(categories.map((c) => [c.id, c]));
+  const categoryMap = useMemo(
+    () => new Map(categories.map((c) => [c.id, c])),
+    [categories]
+  );
+  const accountMap = useMemo(
+    () => new Map(accounts.map((a) => [a.id, a])),
+    [accounts]
+  );
+  const invoiceMap = useMemo(
+    () => new Map(workspace.invoices.map((i) => [i.id, i])),
+    [workspace.invoices]
+  );
+  const cardMap = useMemo(
+    () => new Map(creditCards.map((c) => [c.id, c])),
+    [creditCards]
+  );
+
+  const selectedTx = useMemo(
+    () => workspace.transactions.find((t) => t.id === selectedTxId) ?? null,
+    [workspace.transactions, selectedTxId]
+  );
+
+  // Busca global em todas as transações (contas + cartões, qualquer mês)
+  const searchResults = useMemo(() => {
+    const q = searchQuery
+      .trim()
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "");
+    if (q.length < 2) return [];
+
+    return workspace.transactions
+      .filter((tx) => {
+        const normDesc = tx.description
+          .toLowerCase()
+          .normalize("NFD")
+          .replace(/[\u0300-\u036f]/g, "");
+        const catName = tx.category_id
+          ? (categoryMap.get(tx.category_id)?.name ?? "")
+              .toLowerCase()
+              .normalize("NFD")
+              .replace(/[\u0300-\u036f]/g, "")
+          : "";
+        return normDesc.includes(q) || catName.includes(q);
+      })
+      .slice(0, 15);
+  }, [searchQuery, workspace.transactions, categoryMap]);
 
   function handleQuickPay(id: string) {
     startTransition(async () => {
@@ -83,6 +134,116 @@ export function DashboardView({
       subtitle="Visão consolidada de entradas, saídas, saldos e compromissos"
       onQuickNewTransaction={() => setModalOpen(true)}
     >
+      {/* Busca global rápida */}
+      <section className="mb-5">
+        <div className="relative">
+          <Search className="pointer-events-none absolute left-3.5 top-3 h-4 w-4 text-slate-400" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Pesquisar qualquer lançamento ou categoria (ex.: Praia, Mercado, Salário)..."
+            className="w-full rounded-2xl border border-slate-200 bg-white py-2.5 pl-10 pr-10 text-sm text-slate-900 shadow-xs placeholder:text-slate-400 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/15"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery("")}
+              aria-label="Limpar busca"
+              className="absolute right-3 top-2.5 rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          )}
+        </div>
+
+        {searchQuery.trim().length >= 2 && (
+          <div className="mt-2 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+            <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50 px-4 py-2 text-xs font-semibold text-slate-600">
+              <span>
+                {searchResults.length === 0
+                  ? "Nenhum lançamento encontrado"
+                  : `${searchResults.length} resultado(s) encontrado(s) em todo o histórico`}
+              </span>
+              {searchResults.length === 15 && (
+                <span className="text-[11px] font-normal text-slate-400">
+                  Exibindo os 15 mais recentes
+                </span>
+              )}
+            </div>
+
+            {searchResults.length > 0 && (
+              <ul className="max-h-72 divide-y divide-slate-100 overflow-y-auto">
+                {searchResults.map((tx) => {
+                  const cat = tx.category_id ? categoryMap.get(tx.category_id) : null;
+                  const inv = tx.invoice_id ? invoiceMap.get(tx.invoice_id) : null;
+                  const card = inv ? cardMap.get(inv.credit_card_id) : null;
+                  const acc = tx.account_id ? accountMap.get(tx.account_id) : null;
+
+                  return (
+                    <li key={tx.id}>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedTxId(tx.id)}
+                        className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition hover:bg-emerald-50/50"
+                      >
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-semibold text-slate-900">
+                            {tx.description}
+                            {tx.installment_current && tx.installment_total && (
+                              <span className="ml-1.5 rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700">
+                                {tx.installment_current}/{tx.installment_total}
+                              </span>
+                            )}
+                          </p>
+                          <p className="truncate text-xs text-slate-500">
+                            {formatDateBR(tx.date)} ·{" "}
+                            {card ? `Cartão ${card.name}` : (acc?.name ?? "Conta")}
+                            {cat ? ` · ${cat.name}` : ""}
+                          </p>
+                        </div>
+
+                        <div className="shrink-0 text-right">
+                          <p
+                            className={`text-sm font-bold ${
+                              tx.type === "income"
+                                ? "text-emerald-600"
+                                : tx.type === "transfer"
+                                  ? "text-sky-600"
+                                  : "text-rose-600"
+                            }`}
+                          >
+                            {tx.type === "income" ? "+" : tx.type === "expense" ? "-" : ""}
+                            {formatCurrency(tx.amount)}
+                          </p>
+                          <span
+                            className={`text-[10px] font-semibold ${
+                              tx.invoice_id
+                                ? "text-indigo-600"
+                                : tx.is_paid
+                                  ? "text-emerald-600"
+                                  : "text-amber-600"
+                            }`}
+                          >
+                            {tx.invoice_id
+                              ? inv
+                                ? `Fatura ${inv.reference_month}/${inv.reference_year}`
+                                : "Cartão"
+                              : tx.is_paid
+                                ? "Efetivada"
+                                : "Pendente"}
+                          </span>
+                        </div>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+        )}
+      </section>
+
       {/* 4 Cards Principais */}
       <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
@@ -407,6 +568,13 @@ export function DashboardView({
         categories={categories}
         creditCards={creditCards}
         transactions={workspace.transactions}
+      />
+
+      <TransactionDetailModal
+        transaction={selectedTx}
+        onClose={() => setSelectedTxId(null)}
+        accounts={accounts}
+        categories={categories}
       />
     </AppShell>
   );
