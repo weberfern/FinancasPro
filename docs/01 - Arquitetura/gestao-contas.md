@@ -29,7 +29,7 @@ tags: [contas, carteiras, saldos]
 ## Como funciona (essencial)
 1. Cada conta nasce em [[accounts]] com um `initial_balance` e um tipo (`checking`, `savings`, `investment`, `wallet`, `purpose`).
 2. Para cada conta (e para o período selecionado), o módulo calcula a partir de [[transactions]]:
-   - **Saldo Inicial:** `initial_balance` (+ saldo acumulado anterior ao mês, quando exibido por competência).
+   - **Saldo Inicial (`openingBalance`):** `initial_balance` **+** soma de todas as movimentações anteriores ao mês selecionado (carrega automaticamente o saldo final do mês anterior para o mês seguinte).
    - **Receitas:** soma de `type = 'income'` vinculadas a `account_id`.
    - **Despesas:** soma de `type = 'expense'` vinculadas a `account_id` (incluindo pagamentos de fatura debitados nela).
    - **Transf. Crédito:** soma de `type = 'transfer'` onde `destination_account_id = account.id`.

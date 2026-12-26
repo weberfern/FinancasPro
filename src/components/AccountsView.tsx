@@ -158,8 +158,191 @@ export function AccountsView({
         </button>
       </div>
 
-      {/* Tabela completa por conta */}
-      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
+      {/* Cards Mobile (estilo Minhas Finanças) */}
+      <div className="space-y-4 md:hidden">
+        {accounts.map((acc) => {
+          const hasPending = acc.pendingCount > 0;
+          return (
+            <div
+              key={acc.id}
+              role="button"
+              tabIndex={0}
+              onClick={() => router.push(`/contas/${acc.id}${suffix}`)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  router.push(`/contas/${acc.id}${suffix}`);
+                }
+              }}
+              className={`rounded-2xl border bg-white p-4 shadow-xs transition active:scale-[0.99] ${
+                hasPending ? "border-amber-300" : "border-slate-200"
+              }`}
+            >
+              {/* Header do Card */}
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-3">
+                  <span
+                    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-white"
+                    style={{ backgroundColor: acc.color }}
+                  >
+                    <Wallet className="h-5 w-5" />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="truncate text-base font-bold text-slate-900">
+                      {acc.name}
+                    </p>
+                    <p className="truncate text-xs text-slate-400">
+                      {ACCOUNT_TYPE_LABELS[acc.type]}
+                    </p>
+                  </div>
+                </div>
+
+                <div
+                  className="flex shrink-0 items-center gap-1"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <button
+                    type="button"
+                    disabled={isPending}
+                    onClick={() => handleToggleDashboardVisibility(acc)}
+                    title={
+                      acc.include_in_total
+                        ? "Somada no Dashboard"
+                        : "Oculta no Dashboard"
+                    }
+                    className={`rounded-lg p-1.5 ${
+                      acc.include_in_total
+                        ? "bg-emerald-50 text-emerald-700"
+                        : "bg-slate-100 text-slate-400"
+                    }`}
+                  >
+                    {acc.include_in_total ? (
+                      <Eye className="h-4 w-4" />
+                    ) : (
+                      <EyeOff className="h-4 w-4" />
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isPending}
+                    onClick={() => setAccountToArchive(acc)}
+                    title="Arquivar conta"
+                    className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-rose-600"
+                  >
+                    <Archive className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => router.push(`/contas/${acc.id}${suffix}`)}
+                    aria-label="Abrir detalhes"
+                    className="rounded-lg p-1.5 text-slate-400"
+                  >
+                    <ChevronRight className="h-4 w-4" />
+                  </button>
+                </div>
+              </div>
+
+              {/* Badges de status */}
+              <div className="mt-2.5 flex flex-wrap gap-1.5">
+                {hasPending ? (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                    <Clock className="h-2.5 w-2.5" />
+                    {acc.pendingCount}{" "}
+                    {acc.pendingCount === 1 ? "pendente" : "pendentes"}
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
+                    <CheckCircle2 className="h-2.5 w-2.5" />
+                    Efetivada
+                  </span>
+                )}
+                {!acc.include_in_total && (
+                  <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-500">
+                    Fora do Dashboard
+                  </span>
+                )}
+              </div>
+
+              {/* Linhas de movimentação */}
+              <div className="mt-3.5 space-y-1.5 text-xs">
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-600">Saldo Inicial</span>
+                  <span
+                    className={`font-semibold ${
+                      acc.openingBalance < 0 ? "text-rose-600" : "text-slate-900"
+                    }`}
+                  >
+                    {formatCurrency(acc.openingBalance)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-600">Receitas</span>
+                  <span className="font-semibold text-emerald-600">
+                    {formatCurrency(acc.income)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-600">Transf. creditadas</span>
+                  <span className="font-semibold text-emerald-600">
+                    {formatCurrency(acc.transferCredit)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-600">Transf. debitadas</span>
+                  <span className="font-semibold text-rose-600">
+                    {formatCurrency(acc.transferDebit)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-600">Despesas</span>
+                  <span className="font-semibold text-rose-600">
+                    {formatCurrency(acc.expense)}
+                  </span>
+                </div>
+              </div>
+
+              {/* Rodapé de Saldo Atual / Previsto */}
+              <div className="mt-3.5 rounded-xl bg-slate-50 px-3.5 py-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-sm font-bold text-slate-900">
+                    Saldo atual
+                  </span>
+                  <span
+                    className={`text-base font-extrabold ${
+                      acc.currentBalance >= 0
+                        ? "text-slate-900"
+                        : "text-rose-600"
+                    }`}
+                  >
+                    {formatCurrency(acc.currentBalance)}
+                  </span>
+                </div>
+                <div className="mt-0.5 flex items-center justify-between text-xs text-slate-500">
+                  <span>Saldo previsto</span>
+                  <span
+                    className={`font-semibold ${
+                      acc.projectedBalance >= 0
+                        ? "text-indigo-700"
+                        : "text-rose-600"
+                    }`}
+                  >
+                    {formatCurrency(acc.projectedBalance)}
+                  </span>
+                </div>
+              </div>
+            </div>
+          );
+        })}
+        {accounts.length === 0 && (
+          <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-4 py-10 text-center text-xs text-slate-400">
+            Nenhuma conta cadastrada. Clique em &ldquo;Nova Conta&rdquo; para
+            começar.
+          </div>
+        )}
+      </div>
+
+      {/* Tabela completa por conta (Desktop) */}
+      <div className="hidden overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs md:block">
         <div className="overflow-x-auto">
           <table className="w-full min-w-[820px] text-left text-sm">
             <thead className="border-b border-slate-200 bg-slate-50 text-xs uppercase text-slate-500">
@@ -227,8 +410,14 @@ export function AccountsView({
                         </div>
                       </div>
                     </td>
-                    <td className="px-4 py-3.5 text-right text-slate-600">
-                      {formatCurrency(acc.initial_balance)}
+                    <td
+                      className={`px-4 py-3.5 text-right font-medium ${
+                        acc.openingBalance < 0
+                          ? "text-rose-600"
+                          : "text-slate-600"
+                      }`}
+                    >
+                      {formatCurrency(acc.openingBalance)}
                     </td>
                     <td className="px-4 py-3.5 text-right">
                       <p className="font-medium text-emerald-600">

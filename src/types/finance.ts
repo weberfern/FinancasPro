@@ -95,6 +95,7 @@ export interface Transaction {
 }
 
 export interface AccountWithBalances extends Account {
+  openingBalance: number;
   income: number;
   incomePending: number;
   expense: number;

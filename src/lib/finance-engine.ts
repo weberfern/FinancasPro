@@ -84,9 +84,11 @@ export function computeAccountBalances(
   month: number,
   year: number
 ): AccountWithBalances[] {
+  const monthStart = `${year}-${String(month).padStart(2, "0")}-01`;
   const monthEnd = endOfMonthISO(month, year);
 
   return accounts.map((acc) => {
+    let openingBalance = Number(acc.initial_balance) || 0;
     let income = 0;
     let incomePending = 0;
     let expense = 0;
@@ -103,10 +105,13 @@ export function computeAccountBalances(
     for (const tx of transactions) {
       if (tx.invoice_id) continue; // compras no cartão não alteram conta até o pagamento da fatura
       const amt = Number(tx.amount) || 0;
-      const inSelectedMonth = isInMonth(tx.date, month, year);
-      const upToMonthEnd = tx.date.slice(0, 10) <= monthEnd;
+      const txDate = tx.date.slice(0, 10);
+      const beforeMonth = txDate < monthStart;
+      const inSelectedMonth = isInMonth(txDate, month, year);
+      const upToMonthEnd = txDate <= monthEnd;
 
       if (tx.type === "income" && tx.account_id === acc.id) {
+        if (beforeMonth) openingBalance += amt;
         if (inSelectedMonth) {
           if (tx.is_paid) income += amt;
           else {
@@ -119,6 +124,7 @@ export function computeAccountBalances(
           if (tx.is_paid) currentBalance += amt;
         }
       } else if (tx.type === "expense" && tx.account_id === acc.id) {
+        if (beforeMonth) openingBalance -= amt;
         if (inSelectedMonth) {
           if (tx.is_paid) expense += amt;
           else {
@@ -132,6 +138,7 @@ export function computeAccountBalances(
         }
       } else if (tx.type === "transfer") {
         if (tx.account_id === acc.id) {
+          if (beforeMonth) openingBalance -= amt;
           if (inSelectedMonth) {
             if (tx.is_paid) transferDebit += amt;
             else {
@@ -145,6 +152,7 @@ export function computeAccountBalances(
           }
         }
         if (tx.destination_account_id === acc.id) {
+          if (beforeMonth) openingBalance += amt;
           if (inSelectedMonth) {
             if (tx.is_paid) transferCredit += amt;
             else {
@@ -162,6 +170,7 @@ export function computeAccountBalances(
 
     return {
       ...acc,
+      openingBalance,
       income,
       incomePending,
       expense,
@@ -681,7 +690,7 @@ export function computeAccountDetail(
 
   return {
     account,
-    initialBalance,
+    initialBalance: balanceBeforeMonth,
     incomePaid,
     incomePending,
     transferCreditPaid,
@@ -692,7 +701,7 @@ export function computeAccountDetail(
     expensePending,
     currentBalance,
     projectedBalance,
-    balanceWithoutInitial: currentBalance - initialBalance,
+    balanceWithoutInitial: currentBalance - balanceBeforeMonth,
     dailyGroups: groupsAsc.reverse(),
   };
 }
