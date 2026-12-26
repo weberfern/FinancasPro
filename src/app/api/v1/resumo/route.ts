@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { createClient } from "@supabase/supabase-js";
+import { authenticateMuseRequest } from "@/lib/muse-auth";
 import {
   computeAccountBalances,
   computeCreditCardSummaries,
@@ -18,36 +18,12 @@ export const dynamic = "force-dynamic";
 /**
  * API HTTP/JSON somente-leitura para integração externa (ex.: Muse / automações).
  * Autenticação: Header `Authorization: Bearer <FINANCAS_API_TOKEN>`
- * Variáveis necessárias no servidor (.env.local / Vercel):
- * - FINANCAS_API_TOKEN
- * - FINANCAS_API_USER_ID
- * - SUPABASE_SERVICE_ROLE_KEY
  */
 export async function GET(request: NextRequest) {
-  const expectedToken = process.env.FINANCAS_API_TOKEN;
-  const userId = process.env.FINANCAS_API_USER_ID;
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const auth = authenticateMuseRequest(request);
+  if (!auth.ok) return auth.response;
 
-  if (!expectedToken || !userId || !supabaseUrl || !serviceKey) {
-    return NextResponse.json(
-      {
-        error:
-          "API não configurada. Defina FINANCAS_API_TOKEN, FINANCAS_API_USER_ID e SUPABASE_SERVICE_ROLE_KEY no servidor.",
-      },
-      { status: 503 }
-    );
-  }
-
-  const authHeader = request.headers.get("authorization") ?? "";
-  const token = authHeader.startsWith("Bearer ")
-    ? authHeader.slice(7).trim()
-    : "";
-
-  if (!token || token !== expectedToken) {
-    return NextResponse.json({ error: "Token inválido." }, { status: 401 });
-  }
-
+  const { supabase, userId } = auth;
   const { searchParams } = request.nextUrl;
   const now = new Date();
   const month = Math.min(
@@ -55,10 +31,6 @@ export async function GET(request: NextRequest) {
     Math.max(1, Number(searchParams.get("month")) || now.getMonth() + 1)
   );
   const year = Number(searchParams.get("year")) || now.getFullYear();
-
-  const supabase = createClient(supabaseUrl, serviceKey, {
-    auth: { persistSession: false },
-  });
 
   const [accountsRes, categoriesRes, cardsRes, invoicesRes, transactionsRes] =
     await Promise.all([

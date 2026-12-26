@@ -87,7 +87,18 @@ Controle múltiplas contas, lançamentos por competência e efetivação, parcel
 
 ---
 
-## 🔌 API HTTP/JSON (`/api/v1/resumo`)
+## 🔌 API HTTP/JSON para o Muse (`/api/v1/*`)
+
+Todos os endpoints exigem o header `Authorization: Bearer SEU_TOKEN`.
+
+| Método | Rota | Descrição |
+|---|---|---|
+| `GET` | `/api/v1/resumo?month=12&year=2026` | Resumo mensal, saldos, cartões e últimas 30 transações |
+| `GET` / `POST` | `/api/v1/contas` | Listar ou criar uma nova conta/carteira |
+| `PATCH` / `DELETE` | `/api/v1/contas/:id` | Editar, ocultar do Dashboard ou arquivar uma conta |
+| `GET` / `POST` | `/api/v1/transacoes` | Listar ou criar receita, despesa, transferência, fixa ou parcelada |
+| `PATCH` / `DELETE` | `/api/v1/transacoes/:id` | Editar, efetivar/estornar ou excluir uma transação |
+| `POST` | `/api/v1/faturas/:id/pagar` | Quitar uma fatura debitando na conta de pagamento |
 
 Configure no servidor (`.env.local` ou variáveis da Vercel):
 
@@ -103,8 +114,6 @@ Exemplo de chamada:
 curl -H "Authorization: Bearer SEU_TOKEN" \
   "https://seu-app.vercel.app/api/v1/resumo?month=12&year=2026"
 ```
-
-Retorna JSON estruturado com `summary`, `accounts`, `creditCards` e `recentTransactions`.
 
 ---
 

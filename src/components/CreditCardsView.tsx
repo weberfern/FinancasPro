@@ -15,6 +15,8 @@ import {
   Pencil,
   Archive,
   CalendarPlus,
+  Layers,
+  FastForward,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { TransactionModal } from "@/components/TransactionModal";
@@ -22,7 +24,11 @@ import { TransactionDetailModal } from "@/components/TransactionDetailModal";
 import { ConfirmModal } from "@/components/ConfirmModal";
 import { ImportCardCsvModal } from "@/components/ImportCardCsvModal";
 import { Pagination } from "@/components/Pagination";
-import { computeInvoiceDailyGroups } from "@/lib/finance-engine";
+import {
+  computeCardInstallmentPlans,
+  computeInvoiceDailyGroups,
+  type CardInstallmentPlan,
+} from "@/lib/finance-engine";
 import {
   archiveCreditCardAction,
   closeInvoiceAction,
@@ -30,6 +36,7 @@ import {
   payInvoiceAction,
   projectInvoiceFutureTransactionsAction,
   reopenInvoiceAction,
+  settleCardInstallmentsAction,
   updateCreditCardAction,
 } from "@/lib/actions";
 import {
@@ -94,6 +101,9 @@ export function CreditCardsView({
   );
   const [txModalOpen, setTxModalOpen] = useState(false);
   const [csvModalOpen, setCsvModalOpen] = useState(false);
+  const [viewMode, setViewMode] = useState<"invoice" | "installments">("invoice");
+  const [planToSettle, setPlanToSettle] = useState<CardInstallmentPlan | null>(null);
+  const [discountPercent, setDiscountPercent] = useState("0");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(15);
   const [selectedTxId, setSelectedTxId] = useState<string | null>(null);
@@ -130,6 +140,46 @@ export function CreditCardsView({
     () => computeInvoiceDailyGroups(invoiceTransactions),
     [invoiceTransactions]
   );
+
+  const installmentPlans = useMemo(() => {
+    if (!selectedCard) return [];
+    return computeCardInstallmentPlans(selectedCard.id, invoices, transactions);
+  }, [selectedCard, invoices, transactions]);
+
+  const totalInstallmentsRemaining = installmentPlans.reduce(
+    (sum, p) => sum + p.remainingAmount,
+    0
+  );
+
+  function confirmSettlePlan() {
+    if (!selectedCard || !planToSettle) return;
+    const pct = Math.max(0, Math.min(90, Number(discountPercent.replace(",", ".")) || 0));
+    const discountAmount = Number(
+      ((planToSettle.remainingAmount * pct) / 100).toFixed(2)
+    );
+
+    startTransition(async () => {
+      const res = await settleCardInstallmentsAction({
+        creditCardId: selectedCard.id,
+        targetMonth: month,
+        targetYear: year,
+        baseDescription: planToSettle.baseDescription,
+        remainingTransactionIds: planToSettle.remainingTransactionIds,
+        discountAmount,
+      });
+      if (res.error) {
+        setProjectionFeedback(`Erro: ${res.error}`);
+      } else {
+        setProjectionFeedback(
+          `Parcelamento "${planToSettle.baseDescription}" adiantado para ${formatMonthYear(month, year)}${
+            discountAmount > 0 ? ` com desconto de ${formatCurrency(discountAmount)}` : ""
+          }!`
+        );
+      }
+      setPlanToSettle(null);
+      setDiscountPercent("0");
+    });
+  }
 
   useEffect(() => {
     setPage(1);
@@ -416,9 +466,139 @@ export function CreditCardsView({
             })}
           </div>
 
-          {/* Extrato detalhado da fatura selecionada */}
+          {/* Seletor entre Fatura do mês e Parcelamentos Ativos */}
           {selectedCard && (
-            <section className="mt-6 rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
+            <section className="mt-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs sm:p-6">
+              <div className="mb-4 inline-flex rounded-xl border border-slate-200 bg-slate-50 p-1">
+                <button
+                  type="button"
+                  onClick={() => setViewMode("invoice")}
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
+                    viewMode === "invoice"
+                      ? "bg-white text-slate-900 shadow-xs"
+                      : "text-slate-500 hover:text-slate-800"
+                  }`}
+                >
+                  <Receipt className="h-3.5 w-3.5" />
+                  Fatura do mês
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewMode("installments")}
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
+                    viewMode === "installments"
+                      ? "bg-white text-indigo-700 shadow-xs"
+                      : "text-slate-500 hover:text-slate-800"
+                  }`}
+                >
+                  <Layers className="h-3.5 w-3.5" />
+                  Parcelamentos ({installmentPlans.length})
+                </button>
+              </div>
+
+              {viewMode === "installments" ? (
+                <div>
+                  <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-indigo-100 bg-indigo-50/50 px-4 py-3">
+                    <div>
+                      <p className="text-xs font-semibold text-indigo-900">
+                        Total necessário para quitar todos os parcelamentos
+                      </p>
+                      <p className="text-[11px] text-indigo-700/80">
+                        {installmentPlans.length} compra(s) parcelada(s) em aberto
+                      </p>
+                    </div>
+                    <p className="text-xl font-bold text-indigo-700">
+                      {formatCurrency(totalInstallmentsRemaining)}
+                    </p>
+                  </div>
+
+                  {projectionFeedback && (
+                    <div className="mb-4 rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-2.5 text-xs font-medium text-indigo-800">
+                      {projectionFeedback}
+                    </div>
+                  )}
+
+                  {installmentPlans.length === 0 ? (
+                    <div className="py-10 text-center text-xs text-slate-400">
+                      Nenhum parcelamento ativo neste cartão.
+                    </div>
+                  ) : (
+                    <div className="space-y-3">
+                      {installmentPlans.map((plan) => {
+                        const progress = Math.min(
+                          100,
+                          Math.round((plan.paidCount / plan.totalInstallments) * 100)
+                        );
+                        return (
+                          <div
+                            key={plan.groupKey}
+                            className="rounded-xl border border-slate-200 bg-white p-4 transition hover:border-indigo-200"
+                          >
+                            <div className="flex flex-wrap items-start justify-between gap-3">
+                              <div className="min-w-0">
+                                <p className="text-sm font-bold text-slate-900">
+                                  {plan.baseDescription}
+                                </p>
+                                <p className="mt-0.5 text-xs text-slate-500">
+                                  {plan.totalInstallments}x de{" "}
+                                  <strong>
+                                    {formatCurrency(plan.installmentAmount)}
+                                  </strong>
+                                  {plan.cardSuffix ? ` · ${plan.cardSuffix}` : ""}
+                                  {plan.nextDueDate
+                                    ? ` · Próx. venc. ${formatDateBR(plan.nextDueDate)}`
+                                    : ""}
+                                </p>
+                              </div>
+
+                              <div className="flex items-center gap-3">
+                                <div className="text-right">
+                                  <p className="text-[10px] font-semibold uppercase text-slate-400">
+                                    Quitar tudo agora
+                                  </p>
+                                  <p className="text-base font-bold text-rose-600">
+                                    {formatCurrency(plan.remainingAmount)}
+                                  </p>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setDiscountPercent("0");
+                                    setPlanToSettle(plan);
+                                  }}
+                                  className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100"
+                                >
+                                  <FastForward className="h-3.5 w-3.5" />
+                                  Adiantar
+                                </button>
+                              </div>
+                            </div>
+
+                            <div className="mt-3">
+                              <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+                                <div
+                                  className="h-full rounded-full bg-indigo-600"
+                                  style={{ width: `${progress}%` }}
+                                />
+                              </div>
+                              <div className="mt-1 flex justify-between text-[11px] text-slate-500">
+                                <span>
+                                  {plan.paidCount} de {plan.totalInstallments}{" "}
+                                  paga(s)
+                                </span>
+                                <span className="font-semibold text-slate-700">
+                                  Faltam {plan.remainingCount} parcela(s)
+                                </span>
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <>
               <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 pb-4">
                 <div>
                   <h2 className="text-base font-bold text-slate-900">
@@ -616,6 +796,8 @@ export function CreditCardsView({
                     pageSizeOptions={[10, 15, 25, 50]}
                   />
                 </div>
+              )}
+                </>
               )}
             </section>
           )}
@@ -843,6 +1025,102 @@ export function CreditCardsView({
           invoices={invoices}
           transactions={transactions}
         />
+      )}
+
+      {/* Modal Simular / Adiantar Parcelamento */}
+      {planToSettle && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 p-4 backdrop-blur-xs"
+          onClick={() => setPlanToSettle(null)}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-4 flex items-center justify-between">
+              <h2 className="text-base font-bold text-slate-900">
+                Adiantar / Quitar Parcelamento
+              </h2>
+              <button
+                type="button"
+                onClick={() => setPlanToSettle(null)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <p className="text-sm font-semibold text-slate-800">
+              {planToSettle.baseDescription}
+            </p>
+            <p className="mt-1 text-xs text-slate-500">
+              {planToSettle.remainingCount} parcela(s) restante(s) de{" "}
+              {formatCurrency(planToSettle.installmentAmount)} serão trazidas para
+              a fatura de <strong>{formatMonthYear(month, year)}</strong>.
+            </p>
+
+            <div className="mt-4 rounded-xl bg-slate-50 p-4 text-xs space-y-2">
+              <div className="flex justify-between">
+                <span className="text-slate-600">Valor total sem desconto</span>
+                <span className="font-bold text-slate-900">
+                  {formatCurrency(planToSettle.remainingAmount)}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-slate-600">
+                  Desconto de antecipação (%)
+                </label>
+                <input
+                  type="number"
+                  step="0.1"
+                  min={0}
+                  max={90}
+                  value={discountPercent}
+                  onChange={(e) => setDiscountPercent(e.target.value)}
+                  className="w-20 rounded-lg border border-slate-200 bg-white px-2 py-1 text-right text-xs font-semibold"
+                />
+              </div>
+              <div className="flex justify-between border-t border-slate-200 pt-2 text-sm">
+                <span className="font-bold text-slate-800">
+                  Valor a desembolsar
+                </span>
+                <span className="font-extrabold text-emerald-600">
+                  {formatCurrency(
+                    planToSettle.remainingAmount *
+                      (1 -
+                        Math.max(
+                          0,
+                          Math.min(
+                            90,
+                            Number(discountPercent.replace(",", ".")) || 0
+                          )
+                        ) /
+                          100)
+                  )}
+                </span>
+              </div>
+            </div>
+
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setPlanToSettle(null)}
+                className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={isPending}
+                onClick={confirmSettlePlan}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-60"
+              >
+                {isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                Confirmar Antecipação
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       <TransactionDetailModal

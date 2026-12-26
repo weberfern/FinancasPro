@@ -708,6 +708,158 @@ export interface InvoiceDailyGroup {
  * Agrupa lançamentos de uma fatura por dia (DD/MM/YYYY • dia-da-semana)
  * calculando o total acumulado da fatura ao final de cada dia.
  */
+export interface CardInstallmentPlan {
+  groupKey: string;
+  baseDescription: string;
+  cardSuffix: string | null;
+  categoryId: string | null;
+  installmentAmount: number;
+  totalInstallments: number;
+  paidCount: number;
+  remainingCount: number;
+  remainingAmount: number; // valor exato para quitar/adiantar hoje (sem desconto)
+  nextDueDate: string | null;
+  remainingTransactionIds: string[];
+  currentInvoiceTxId: string | null;
+}
+
+/**
+ * Agrupa todos os parcelamentos ativos de um cartão de crédito,
+ * calculando parcelas pagas, restantes e o valor necessário para quitar/adiantar.
+ */
+export function computeCardInstallmentPlans(
+  cardId: string,
+  invoices: Invoice[],
+  transactions: Transaction[]
+): CardInstallmentPlan[] {
+  const cardInvoices = invoices.filter((i) => i.credit_card_id === cardId);
+  const invMap = new Map(cardInvoices.map((i) => [i.id, i]));
+
+  type GroupAcc = {
+    groupKey: string;
+    baseDescription: string;
+    cardSuffix: string | null;
+    categoryId: string | null;
+    installmentAmount: number;
+    totalInstallments: number;
+    paidNumbers: Set<number>;
+    unpaidNumbers: Set<number>;
+    remainingAmount: number;
+    nextDueDate: string | null;
+    remainingTransactionIds: string[];
+    currentInvoiceTxId: string | null;
+    minUnpaidNumber: number;
+  };
+
+  // Ignora parcelas aceleradas dentro da mesma fatura (ex.: Suno 1/12..12/12)
+  const instInSameInvoice = new Map<string, Set<number>>();
+  for (const tx of transactions) {
+    if (!tx.invoice_id || !invMap.has(tx.invoice_id)) continue;
+    if (tx.type !== "expense" || !tx.installment_current || !tx.installment_total) {
+      continue;
+    }
+    const k = `${tx.invoice_id}|${getBaseInstallmentKey(tx.description)}|${tx.installment_total}|${tx.notes ?? ""}`;
+    const set = instInSameInvoice.get(k) ?? new Set<number>();
+    set.add(tx.installment_current);
+    instInSameInvoice.set(k, set);
+  }
+
+  const groups = new Map<string, GroupAcc>();
+
+  for (const tx of transactions) {
+    if (!tx.invoice_id) continue;
+    const inv = invMap.get(tx.invoice_id);
+    if (!inv || tx.type !== "expense") continue;
+    if (
+      !tx.installment_current ||
+      !tx.installment_total ||
+      tx.installment_total <= 1
+    ) {
+      continue;
+    }
+
+    const accKey = `${inv.id}|${getBaseInstallmentKey(tx.description)}|${tx.installment_total}|${tx.notes ?? ""}`;
+    const accSet = instInSameInvoice.get(accKey);
+    if (accSet && accSet.size > 1) continue;
+
+    const amt = Number(tx.amount) || 0;
+    const baseKey = getBaseInstallmentKey(tx.description);
+    const groupKey = tx.installment_group_id
+      ? `g:${tx.installment_group_id}`
+      : `b:${baseKey}|${tx.installment_total}|${amt.toFixed(2)}|${tx.notes ?? ""}`;
+
+    const cleanDesc = tx.description
+      .replace(/(?:parcela\s*)?\b\d{1,2}\s*\/\s*\d{1,2}\b/gi, "")
+      .replace(/[-\s]+$/g, "")
+      .trim();
+
+    const g = groups.get(groupKey) ?? {
+      groupKey,
+      baseDescription: cleanDesc || tx.description,
+      cardSuffix: tx.notes ?? null,
+      categoryId: tx.category_id,
+      installmentAmount: amt,
+      totalInstallments: tx.installment_total,
+      paidNumbers: new Set<number>(),
+      unpaidNumbers: new Set<number>(),
+      remainingAmount: 0,
+      nextDueDate: null,
+      remainingTransactionIds: [],
+      currentInvoiceTxId: null,
+      minUnpaidNumber: Number.MAX_SAFE_INTEGER,
+    };
+
+    if (inv.status === "paid" || tx.is_paid) {
+      g.paidNumbers.add(tx.installment_current);
+    } else {
+      g.unpaidNumbers.add(tx.installment_current);
+      g.remainingAmount += amt;
+      g.remainingTransactionIds.push(tx.id);
+      if (!g.nextDueDate || inv.due_date < g.nextDueDate) {
+        g.nextDueDate = inv.due_date;
+      }
+      if (tx.installment_current < g.minUnpaidNumber) {
+        g.minUnpaidNumber = tx.installment_current;
+        g.currentInvoiceTxId = tx.id;
+      }
+    }
+
+    groups.set(groupKey, g);
+  }
+
+  const plans: CardInstallmentPlan[] = [];
+  for (const g of groups.values()) {
+    if (g.unpaidNumbers.size === 0) continue; // já totalmente quitado
+    const maxPaid = g.paidNumbers.size > 0 ? Math.max(...g.paidNumbers) : 0;
+    const minUnpaid = Math.min(...g.unpaidNumbers);
+    const paidCount = Math.max(maxPaid, minUnpaid - 1);
+    const remainingCount = Math.max(0, g.totalInstallments - paidCount);
+
+    // Se houver parcelas futuras ainda não projetadas no banco, inclui no valor de quitação
+    const missingCount = Math.max(0, remainingCount - g.unpaidNumbers.size);
+    const remainingAmount = Number(
+      (g.remainingAmount + missingCount * g.installmentAmount).toFixed(2)
+    );
+
+    plans.push({
+      groupKey: g.groupKey,
+      baseDescription: g.baseDescription,
+      cardSuffix: g.cardSuffix,
+      categoryId: g.categoryId,
+      installmentAmount: g.installmentAmount,
+      totalInstallments: g.totalInstallments,
+      paidCount,
+      remainingCount,
+      remainingAmount,
+      nextDueDate: g.nextDueDate,
+      remainingTransactionIds: g.remainingTransactionIds,
+      currentInvoiceTxId: g.currentInvoiceTxId,
+    });
+  }
+
+  return plans.sort((a, b) => b.remainingAmount - a.remainingAmount);
+}
+
 export function computeInvoiceDailyGroups(
   invoiceTransactions: Transaction[]
 ): InvoiceDailyGroup[] {

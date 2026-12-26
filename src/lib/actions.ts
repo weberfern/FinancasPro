@@ -1217,3 +1217,104 @@ export async function projectInvoiceFutureTransactionsAction(
     };
   }
 }
+
+/**
+ * Antecipa/quita todas as parcelas restantes de uma compra parcelada do cartão,
+ * trazendo o saldo para a fatura do mês selecionado (com desconto opcional de antecipação).
+ */
+export async function settleCardInstallmentsAction(input: {
+  creditCardId: string;
+  targetMonth: number;
+  targetYear: number;
+  baseDescription: string;
+  remainingTransactionIds: string[];
+  discountAmount?: number;
+}): Promise<ActionResult> {
+  try {
+    const { supabase, user } = await requireUser();
+    if (!input.remainingTransactionIds.length) {
+      return { error: "Nenhuma parcela em aberto para quitar." };
+    }
+
+    const { data: card, error: cardErr } = await supabase
+      .from("credit_cards")
+      .select("*")
+      .eq("id", input.creditCardId)
+      .single();
+
+    if (cardErr || !card) return { error: "Cartão não encontrado." };
+
+    const { data: existingInv } = await supabase
+      .from("invoices")
+      .select("id")
+      .eq("credit_card_id", card.id)
+      .eq("reference_month", input.targetMonth)
+      .eq("reference_year", input.targetYear)
+      .maybeSingle();
+
+    let targetInvoiceId = existingInv?.id;
+
+    if (!targetInvoiceId) {
+      const closingDate = clampDayToMonth(
+        input.targetYear,
+        input.targetMonth,
+        card.closing_day
+      );
+      const dueTarget =
+        card.due_day < card.closing_day
+          ? addMonths(input.targetYear, input.targetMonth, 1)
+          : { year: input.targetYear, month: input.targetMonth };
+      const dueDate = clampDayToMonth(dueTarget.year, dueTarget.month, card.due_day);
+
+      const { data: createdInv, error: invErr } = await supabase
+        .from("invoices")
+        .insert({
+          user_id: user.id,
+          credit_card_id: card.id,
+          reference_month: input.targetMonth,
+          reference_year: input.targetYear,
+          closing_date: closingDate,
+          due_date: dueDate,
+          status: "open",
+        })
+        .select("id")
+        .single();
+
+      if (invErr || !createdInv) {
+        return { error: invErr?.message ?? "Erro ao criar fatura de destino." };
+      }
+      targetInvoiceId = createdInv.id;
+    }
+
+    const { error: moveErr } = await supabase
+      .from("transactions")
+      .update({ invoice_id: targetInvoiceId })
+      .in("id", input.remainingTransactionIds);
+
+    if (moveErr) return { error: moveErr.message };
+
+    const discount = Number(input.discountAmount ?? 0);
+    if (discount > 0) {
+      const todayISO = new Date().toISOString().slice(0, 10);
+      await supabase.from("transactions").insert({
+        user_id: user.id,
+        type: "income",
+        description: `Desconto antecipação: ${input.baseDescription}`,
+        amount: Number(discount.toFixed(2)),
+        date: todayISO,
+        is_paid: false,
+        recurrence_type: "variable",
+        invoice_id: targetInvoiceId,
+        notes: "Crédito por antecipação de parcelas",
+      });
+    }
+
+    revalidateAll();
+    return { success: true };
+  } catch (err) {
+    return {
+      error:
+        err instanceof Error ? err.message : "Erro ao quitar parcelamento.",
+    };
+  }
+}
