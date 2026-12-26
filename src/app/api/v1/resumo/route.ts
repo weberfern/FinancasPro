@@ -93,6 +93,19 @@ export async function GET(request: NextRequest) {
     year
   );
 
+  const todayISO = now.toISOString().slice(0, 10);
+
+  // Soma líquida de cada fatura para identificar a próxima fatura em aberto real
+  const invoiceTotalsMap = new Map<string, number>();
+  for (const t of transactions) {
+    if (!t.invoice_id) continue;
+    const signed = t.type === "income" ? -Number(t.amount) : Number(t.amount);
+    invoiceTotalsMap.set(
+      t.invoice_id,
+      (invoiceTotalsMap.get(t.invoice_id) ?? 0) + signed
+    );
+  }
+
   return NextResponse.json({
     period: { month, year },
     generatedAt: new Date().toISOString(),
@@ -115,31 +128,66 @@ export async function GET(request: NextRequest) {
       currentBalance: Number(a.currentBalance.toFixed(2)),
       projectedBalance: Number(a.projectedBalance.toFixed(2)),
     })),
-    creditCards: creditCards.map((c) => ({
-      id: c.id,
-      name: c.name,
-      brand: c.brand,
-      creditLimit: Number(c.credit_limit),
-      openAmount: c.openAmount,
-      availableLimit: c.availableLimit,
-      closingDay: c.closing_day,
-      dueDay: c.due_day,
-      currentInvoiceStatus: c.currentInvoice?.status ?? "open",
-      currentInvoiceTotal: Number(c.currentInvoiceTotal.toFixed(2)),
-    })),
-    recentTransactions: transactions.slice(0, 30).map((t) => ({
-      id: t.id,
-      type: t.type,
-      description: t.description,
-      amount: Number(t.amount),
-      date: t.date,
-      isPaid: t.is_paid,
-      recurrenceType: t.recurrence_type,
-      installment:
-        t.installment_current && t.installment_total
-          ? `${t.installment_current}/${t.installment_total}`
+    creditCards: creditCards.map((c) => {
+      const nextUnpaid = invoices
+        .filter((inv) => inv.credit_card_id === c.id && inv.status !== "paid")
+        .sort(
+          (a, b) =>
+            a.reference_year * 12 +
+            a.reference_month -
+            (b.reference_year * 12 + b.reference_month)
+        )[0];
+
+      return {
+        id: c.id,
+        name: c.name,
+        brand: c.brand,
+        creditLimit: Number(c.credit_limit),
+        // Limite total comprometido (soma de todas as parcelas futuras + fatura aberta)
+        usedLimit: c.openAmount,
+        availableLimit: c.availableLimit,
+        closingDay: c.closing_day,
+        dueDay: c.due_day,
+        // Fatura do mês consultado (ex.: Dez/2026 paga = R$ 6.561,00)
+        currentInvoice: c.currentInvoice
+          ? {
+              id: c.currentInvoice.id,
+              referenceMonth: c.currentInvoice.reference_month,
+              referenceYear: c.currentInvoice.reference_year,
+              status: c.currentInvoice.status,
+              dueDate: c.currentInvoice.due_date,
+              total: Number(c.currentInvoiceTotal.toFixed(2)),
+            }
           : null,
-      category: t.category_id ? (categoryMap.get(t.category_id) ?? null) : null,
-    })),
+        // Próxima fatura realmente em aberto (ex.: Jan/2027 = R$ 7.130,15)
+        nextOpenInvoice: nextUnpaid
+          ? {
+              id: nextUnpaid.id,
+              referenceMonth: nextUnpaid.reference_month,
+              referenceYear: nextUnpaid.reference_year,
+              status: nextUnpaid.status,
+              dueDate: nextUnpaid.due_date,
+              total: Number((invoiceTotalsMap.get(nextUnpaid.id) ?? 0).toFixed(2)),
+            }
+          : null,
+      };
+    }),
+    recentTransactions: transactions
+      .filter((t) => t.date.slice(0, 10) <= todayISO)
+      .slice(0, 30)
+      .map((t) => ({
+        id: t.id,
+        type: t.type,
+        description: t.description,
+        amount: Number(t.amount),
+        date: t.date,
+        isPaid: t.is_paid,
+        recurrenceType: t.recurrence_type,
+        installment:
+          t.installment_current && t.installment_total
+            ? `${t.installment_current}/${t.installment_total}`
+            : null,
+        category: t.category_id ? (categoryMap.get(t.category_id) ?? null) : null,
+      })),
   });
 }

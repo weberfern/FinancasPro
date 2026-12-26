@@ -9,13 +9,31 @@ export async function GET(request: NextRequest) {
   const auth = authenticateMuseRequest(request);
   if (!auth.ok) return auth.response;
 
-  const limit = Math.min(200, Math.max(1, Number(request.nextUrl.searchParams.get("limit")) || 50));
-  const { data, error } = await auth.supabase
+  const sp = request.nextUrl.searchParams;
+  const limit = Math.min(200, Math.max(1, Number(sp.get("limit")) || 50));
+  const from = sp.get("from"); // YYYY-MM-DD
+  const to = sp.get("to"); // YYYY-MM-DD
+  const unpaid = sp.get("unpaid"); // "true"
+  const paid = sp.get("paid"); // "true"
+  const typeFilter = sp.get("type"); // income|expense|transfer
+  const sortAsc = sp.get("order") === "asc";
+
+  let query = auth.supabase
     .from("transactions")
     .select("*")
-    .eq("user_id", auth.userId)
-    .order("date", { ascending: false })
-    .order("created_at", { ascending: false })
+    .eq("user_id", auth.userId);
+
+  if (from) query = query.gte("date", from);
+  if (to) query = query.lte("date", to);
+  if (unpaid === "true") query = query.eq("is_paid", false);
+  if (paid === "true") query = query.eq("is_paid", true);
+  if (typeFilter === "income" || typeFilter === "expense" || typeFilter === "transfer") {
+    query = query.eq("type", typeFilter);
+  }
+
+  const { data, error } = await query
+    .order("date", { ascending: sortAsc })
+    .order("created_at", { ascending: sortAsc })
     .limit(limit);
 
   if (error) {
